@@ -7,12 +7,13 @@ import {
   type JsonWebKey
 } from 'crypto'
 import { readFileSync } from 'fs'
-import { rename, writeFile } from 'fs/promises'
+import { writeFile } from 'fs/promises'
 import { createServer, type Server, type ServerResponse } from 'http'
 import type { AddressInfo } from 'net'
 import { join } from 'path'
 import { AppErrorException } from '@shared/errors'
 import type { ChatGPTAccountInfo, UiLanguage } from '@shared/types'
+import { renameWithRetry } from '../fs-utils'
 import { describeError, log } from '../log'
 
 /**
@@ -609,27 +610,6 @@ function readJsonSync<T>(path: string): T | null {
     return JSON.parse(readFileSync(path, 'utf8')) as T
   } catch {
     return null
-  }
-}
-
-/** Errores de Windows cuando otro proceso (antivirus, indexador, copia de seguridad) tiene el archivo abierto. */
-const RETRYABLE_FS = new Set(['EPERM', 'EBUSY', 'EACCES'])
-
-/** `rename` con reintentos: en Windows reemplazar un archivo abierto por otro proceso falla un momento. */
-export async function renameWithRetry(
-  from: string,
-  to: string,
-  doRename: (from: string, to: string) => Promise<void> = rename,
-  delays = [50, 100, 200, 400, 800]
-): Promise<void> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await doRename(from, to)
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code
-      if (attempt >= delays.length || !code || !RETRYABLE_FS.has(code)) throw err
-      await new Promise((r) => setTimeout(r, delays[attempt]))
-    }
   }
 }
 

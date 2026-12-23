@@ -1,6 +1,6 @@
 import { app, safeStorage } from 'electron'
 import { readFileSync } from 'fs'
-import { rename, writeFile } from 'fs/promises'
+import { writeFile } from 'fs/promises'
 import { join } from 'path'
 import { AppErrorException } from '@shared/errors'
 import type {
@@ -11,6 +11,7 @@ import type {
   SummaryProvider,
   UiLanguage
 } from '@shared/types'
+import { renameWithRetry } from './fs-utils'
 import { log } from './log'
 import { describeSettingsChange } from './settings-diff'
 import { DEFAULT_ANTHROPIC_MODEL } from './summary/anthropic'
@@ -68,7 +69,12 @@ function readJsonSync<T>(path: string): T | null {
 async function writeJson(path: string, data: unknown): Promise<void> {
   const tmp = `${path}.tmp`
   await writeFile(tmp, JSON.stringify(data, null, 2), 'utf8')
-  await rename(tmp, path)
+  try {
+    await renameWithRetry(tmp, path)
+  } catch (err) {
+    log.error('settings', `could not write ${path}`, err)
+    throw err
+  }
 }
 
 /**
