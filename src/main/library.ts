@@ -1,8 +1,10 @@
 import { randomUUID } from 'crypto'
-import { mkdir, readdir, readFile, rename, writeFile } from 'fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { AppErrorException } from '@shared/errors'
 import type { Entry, EntryMeta, SummaryRecord, Transcript } from '@shared/types'
+import { renameWithRetry } from './fs-utils'
+import { log } from './log'
 
 const META = 'meta.json'
 const TRANSCRIPT = 'transcript.json'
@@ -20,7 +22,12 @@ async function readJson<T>(path: string): Promise<T | null> {
 async function writeJson(path: string, data: unknown): Promise<void> {
   const tmp = `${path}.${process.pid}.tmp`
   await writeFile(tmp, JSON.stringify(data, null, 2), 'utf8')
-  await rename(tmp, path)
+  try {
+    await renameWithRetry(tmp, path)
+  } catch (err) {
+    log.error('library', `could not write ${path}`, err)
+    throw err
+  }
 }
 
 /**
