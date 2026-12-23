@@ -1,6 +1,7 @@
 import { app, shell } from 'electron'
 import { autoUpdater, type UpdateInfo } from 'electron-updater'
 import type { UpdateState } from '@shared/types'
+import { log } from './log'
 import type { SettingsStore } from './settings'
 import {
   canAutoInstall,
@@ -46,10 +47,17 @@ export class Updater {
     autoUpdater.autoInstallOnAppQuit = canInstall
     autoUpdater.allowPrerelease = false
 
-    autoUpdater.on('checking-for-update', () => this.set({ status: 'checking', error: undefined }))
+    autoUpdater.on('checking-for-update', () => {
+      log.info('updater', 'checking for updates')
+      this.set({ status: 'checking', error: undefined })
+    })
     autoUpdater.on('update-available', (info: UpdateInfo) => {
       const file = pickInstallerFile(info.files, process.platform)
       this.installerUrl = file ? resolveFileUrl(this.feedUrl, file) : null
+      log.info(
+        'updater',
+        `version ${info.version} available (${canInstall ? 'downloading' : 'manual download'}, installer: ${file ?? 'none'})`
+      )
       this.set({
         status: 'available',
         version: info.version,
@@ -57,16 +65,19 @@ export class Updater {
         percent: undefined
       })
     })
-    autoUpdater.on('update-not-available', () =>
+    autoUpdater.on('update-not-available', () => {
+      log.info('updater', 'up to date')
       this.set({ status: 'up-to-date', version: undefined, releaseNotes: undefined })
-    )
+    })
     autoUpdater.on('download-progress', (p) =>
       this.set({ status: 'downloading', percent: Math.round(p.percent) })
     )
-    autoUpdater.on('update-downloaded', (info: UpdateInfo) =>
+    autoUpdater.on('update-downloaded', (info: UpdateInfo) => {
+      log.info('updater', `version ${info.version} downloaded, ready to install`)
       this.set({ status: 'downloaded', version: info.version, percent: 100 })
-    )
+    })
     autoUpdater.on('error', (err: Error) => {
+      log.error('updater', `update failed while ${this.state.status}`, err)
       // Un fallo de descarga no debe ocultar que hay una versión nueva disponible.
       const keepAvailable = this.state.status === 'downloading' && this.state.version
       this.set({
@@ -109,7 +120,9 @@ export class Updater {
 
   install(): void {
     // Silenciosa (sin el asistente de NSIS) y volviendo a abrir la app al terminar.
-    if (this.state.status === 'downloaded') autoUpdater.quitAndInstall(true, true)
+    if (this.state.status !== 'downloaded') return
+    log.info('updater', `installing ${this.state.version} and restarting`)
+    autoUpdater.quitAndInstall(true, true)
   }
 
   /** macOS sin firma: abrir la descarga del instalador nuevo en el navegador. */
