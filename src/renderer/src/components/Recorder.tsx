@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { formatClock } from '@shared/format'
 import { api } from '../lib/api'
 import { useApp } from '../lib/context'
+import { logError } from '../lib/log'
 import { MicIcon, StopIcon } from './icons'
 
 type State = 'idle' | 'recording' | 'saving'
@@ -90,8 +91,10 @@ export function Recorder(): React.JSX.Element {
       recorderRef.current = recorder
       setElapsed(0)
       setState('recording')
-    } catch {
+    } catch (err) {
       cleanupRef.current()
+      // NotAllowedError (permiso), NotFoundError (sin micrófono), NotReadableError (en uso)…
+      logError('recorder', 'could not start recording', err)
       notify('error', t('recorder.micDenied'))
     }
   }

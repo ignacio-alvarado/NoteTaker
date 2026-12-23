@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Effort, SummaryProvider, SummaryTemplate } from '@shared/types'
-import { api, ApiError } from '../lib/api'
+import { api } from '../lib/api'
 import { TRANSCRIPTION_LANGUAGES } from '../lib/format'
 import { useApp } from '../lib/context'
 import { CheckIcon, CloseIcon, RefreshIcon, TrashIcon } from './icons'
@@ -219,21 +219,10 @@ function StatusLine({
 
 function ChatGPTPanel(): React.JSX.Element {
   const { t } = useTranslation()
-  const { settings, signInChatGPT, cancelChatGPTSignIn, signOutChatGPT, notifyError } = useApp()
-  const [busy, setBusy] = useState(false)
+  const { settings, chatgptSigningIn, signInChatGPT, cancelChatGPTSignIn, signOutChatGPT } =
+    useApp()
+  const busy = chatgptSigningIn
   const account = settings!.chatgptAccount
-
-  async function connect(): Promise<void> {
-    setBusy(true)
-    try {
-      await signInChatGPT()
-    } catch (err) {
-      // Cancelar no es un error que haya que mostrar.
-      if (!(err instanceof ApiError && err.code === 'CANCELLED')) notifyError(err)
-    } finally {
-      setBusy(false)
-    }
-  }
 
   return (
     <div className="flex flex-col gap-3">
@@ -267,7 +256,7 @@ function ChatGPTPanel(): React.JSX.Element {
           <button
             className="btn-primary"
             disabled={!settings!.encryptionAvailable}
-            onClick={() => void connect()}
+            onClick={() => void signInChatGPT()}
           >
             {t('settings.accounts.chatgptConnect')}
           </button>
@@ -521,6 +510,16 @@ export function SettingsDialog(): React.JSX.Element | null {
                 </Field>
                 <hr className="border-zinc-200 dark:border-zinc-800" />
                 <UpdatesSection />
+                <hr className="border-zinc-200 dark:border-zinc-800" />
+                <section className="flex flex-col gap-2">
+                  <span className="label">{t('settings.general.diagnostics')}</span>
+                  <p className="hint">{t('settings.general.diagnosticsHint')}</p>
+                  <div>
+                    <button className="btn-secondary" onClick={() => void api.openLogsFolder()}>
+                      {t('settings.general.openLogs')}
+                    </button>
+                  </div>
+                </section>
               </div>
             )}
 

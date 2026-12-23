@@ -58,6 +58,8 @@ const api: PreloadApi = {
   exportEntry: (id, target, format, summaryId) =>
     invoke(IPC.exportEntry, id, target, format, summaryId),
   openExternal: (url) => invoke(IPC.openExternal, url),
+  openLogsFolder: () => invoke(IPC.openLogsFolder),
+  logRenderer: (level, scope, message) => ipcRenderer.send(IPC.logRenderer, level, scope, message),
 
   getUpdateState: () => invoke(IPC.updateGetState),
   checkForUpdates: () => invoke(IPC.updateCheck),

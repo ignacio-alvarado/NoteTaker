@@ -1,6 +1,6 @@
 import { app, safeStorage } from 'electron'
 import { readFileSync } from 'fs'
-import { rename, writeFile } from 'fs/promises'
+import { writeFile } from 'fs/promises'
 import { join } from 'path'
 import { AppErrorException } from '@shared/errors'
 import type {
@@ -11,6 +11,9 @@ import type {
   SummaryProvider,
   UiLanguage
 } from '@shared/types'
+import { renameWithRetry } from './fs-utils'
+import { log } from './log'
+import { describeSettingsChange } from './settings-diff'
 import { DEFAULT_ANTHROPIC_MODEL } from './summary/anthropic'
 import { DEFAULT_OPENAI_SUMMARY_MODEL, DEFAULT_OPENAI_TRANSCRIPTION_MODEL } from './summary/openai'
 import { allTemplates, DEFAULT_TEMPLATE_ID } from './summary/templates'
@@ -55,7 +58,10 @@ function defaultSettings(): Settings {
 function readJsonSync<T>(path: string): T | null {
   try {
     return JSON.parse(readFileSync(path, 'utf8')) as T
-  } catch {
+  } catch (err) {
+    // Sin archivo (primer arranque) es normal; corrupto o ilegible se queda en el log.
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT')
+      log.warn('settings', `cannot read ${path}, using defaults`, err)
     return null
   }
 }
@@ -63,7 +69,12 @@ function readJsonSync<T>(path: string): T | null {
 async function writeJson(path: string, data: unknown): Promise<void> {
   const tmp = `${path}.tmp`
   await writeFile(tmp, JSON.stringify(data, null, 2), 'utf8')
-  await rename(tmp, path)
+  try {
+    await renameWithRetry(tmp, path)
+  } catch (err) {
+    log.error('settings', `could not write ${path}`, err)
+    throw err
+  }
 }
 
 /**
@@ -76,6 +87,7 @@ export class SettingsStore {
   private readonly settingsPath: string
   private readonly keysPath: string
   private accounts: AccountsSource | null = null
+  private readonly decryptFailures = new Set<SummaryProvider>()
 
   constructor(
     dir: string,
@@ -132,6 +144,10 @@ export class SettingsStore {
   async preferProvider(provider: SummaryProvider): Promise<void> {
     if (this.hasSummaryCredential(this.settings.summary.provider)) return
     if (!this.hasSummaryCredential(provider)) return
+    log.info(
+      'settings',
+      `summary.provider: ${this.settings.summary.provider} -> ${provider} (has credential)`
+    )
     this.settings = { ...this.settings, summary: { ...this.settings.summary, provider } }
     await writeJson(this.settingsPath, this.settings)
   }
@@ -142,12 +158,15 @@ export class SettingsStore {
   }
 
   async update(patch: SettingsPatch): Promise<SettingsView> {
+    const before = this.settings
     this.settings = {
       ...this.settings,
       ...patch,
       transcription: { ...this.settings.transcription, ...patch.transcription },
       summary: { ...this.settings.summary, ...patch.summary }
     }
+    const changes = describeSettingsChange(before, this.settings)
+    if (changes.length) log.info('settings', changes.join(', '))
     await writeJson(this.settingsPath, this.settings)
     return this.changed()
   }
@@ -168,6 +187,8 @@ export class SettingsStore {
     } else {
       delete this.keys[provider]
     }
+    // Nunca la clave: solo si se guardó o se quitó.
+    log.info('settings', `${provider} key: ${trimmed ? 'set' : 'removed'}`)
     await writeJson(this.keysPath, this.keys)
 
     // Si el proveedor de resumen elegido no tiene credencial, pasar al que se acaba de configurar.
@@ -181,7 +202,13 @@ export class SettingsStore {
     if (!stored) return null
     try {
       return safeStorage.decryptString(Buffer.from(stored, 'base64'))
-    } catch {
+    } catch (err) {
+      // Guardada pero ilegible (en Windows, p. ej. tras cambiar de perfil): para el usuario es
+      // «falta la API key», así que se registra una vez por sesión para poder distinguirlo.
+      if (!this.decryptFailures.has(provider)) {
+        this.decryptFailures.add(provider)
+        log.error('settings', `${provider} key is stored but cannot be decrypted`, err)
+      }
       return null
     }
   }

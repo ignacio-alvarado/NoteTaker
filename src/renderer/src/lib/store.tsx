@@ -9,8 +9,9 @@ import type {
   UpdateState,
   WhisperModelInfo
 } from '@shared/types'
-import { api, asAppError } from './api'
+import { api, ApiError, asAppError } from './api'
 import { AppContext, translateError, type AppContextValue, type Toast } from './context'
+import { logLine } from './log'
 
 let toastSeq = 0
 
@@ -34,6 +35,7 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
   const [whisperModels, setWhisperModels] = useState<WhisperModelInfo[]>([])
   const [modelDownloads, setModelDownloads] = useState<Record<string, ModelDownloadProgress>>({})
   const [update, setUpdate] = useState<UpdateState | null>(null)
+  const [chatgptSigningIn, setChatgptSigningIn] = useState(false)
 
   const notify = useCallback((kind: Toast['kind'], message: string) => {
     const id = ++toastSeq
@@ -42,7 +44,12 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
   }, [])
 
   const notifyError = useCallback(
-    (err: unknown) => notify('error', translateError(asAppError(err))),
+    (err: unknown) => {
+      const error = asAppError(err)
+      // Cada error que ve el usuario queda también en el log, con su código (no el texto traducido).
+      logLine('error', 'toast', `${error.code}${error.detail ? ` (${error.detail})` : ''}`)
+      notify('error', translateError(error))
+    },
     [notify]
   )
 
@@ -138,6 +145,7 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
       modelDownloads,
       refreshWhisperModels,
       update,
+      chatgptSigningIn,
       async checkForUpdates() {
         try {
           const state = await api.checkForUpdates()
@@ -172,7 +180,17 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
         applySettings(await api.setApiKey(provider, key))
       },
       async signInChatGPT() {
-        applySettings(await api.signInChatGPT())
+        // El estado vive aquí y no en el panel: si se cierran y reabren los Ajustes, se sigue
+        // esperando al mismo navegador en lugar de empezar (y cortar) otro intento.
+        setChatgptSigningIn(true)
+        try {
+          applySettings(await api.signInChatGPT())
+        } catch (err) {
+          // Cancelar no es un error que haya que mostrar.
+          if (!(err instanceof ApiError && err.code === 'CANCELLED')) notifyError(err)
+        } finally {
+          setChatgptSigningIn(false)
+        }
       },
       async cancelChatGPTSignIn() {
         await api.cancelChatGPTSignIn()
@@ -241,6 +259,7 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
       modelDownloads,
       refreshWhisperModels,
       update,
+      chatgptSigningIn,
       applySettings,
       notify,
       notifyError

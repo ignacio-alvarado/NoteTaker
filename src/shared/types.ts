@@ -189,6 +189,7 @@ export type ErrorCode =
   | 'ACCOUNT_NOT_ELIGIBLE'
   | 'USAGE_LIMIT'
   | 'SIGN_IN_FAILED'
+  | 'CLOCK_SKEW'
   | 'NOT_FOUND'
   | 'CANCELLED'
   | 'DOWNLOAD_FAILED'

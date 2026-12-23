@@ -42,5 +42,7 @@ export const IPC = {
   updateStatus: 'update:status',
 
   exportEntry: 'export:entry',
-  openExternal: 'shell:open-external'
+  openExternal: 'shell:open-external',
+  openLogsFolder: 'shell:open-logs-folder',
+  logRenderer: 'log:renderer'
 } as const

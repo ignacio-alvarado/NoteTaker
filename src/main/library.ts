@@ -1,17 +1,27 @@
 import { randomUUID } from 'crypto'
-import { mkdir, readdir, readFile, rename, writeFile } from 'fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { AppErrorException } from '@shared/errors'
 import type { Entry, EntryMeta, SummaryRecord, Transcript } from '@shared/types'
+import { renameWithRetry } from './fs-utils'
+import { log } from './log'
 
 const META = 'meta.json'
 const TRANSCRIPT = 'transcript.json'
 const SUMMARIES = 'summaries.json'
 
+/** Archivos ilegibles ya registrados: el historial se lista a menudo y no hay que repetirlos. */
+const reportedUnreadable = new Set<string>()
+
 async function readJson<T>(path: string): Promise<T | null> {
   try {
     return JSON.parse(await readFile(path, 'utf8')) as T
-  } catch {
+  } catch (err) {
+    // Que falte es normal (p. ej. una entrada sin resumen); ilegible o corrupto, no.
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT' && !reportedUnreadable.has(path)) {
+      reportedUnreadable.add(path)
+      log.warn('library', `cannot read ${path}`, err)
+    }
     return null
   }
 }
@@ -20,7 +30,12 @@ async function readJson<T>(path: string): Promise<T | null> {
 async function writeJson(path: string, data: unknown): Promise<void> {
   const tmp = `${path}.${process.pid}.tmp`
   await writeFile(tmp, JSON.stringify(data, null, 2), 'utf8')
-  await rename(tmp, path)
+  try {
+    await renameWithRetry(tmp, path)
+  } catch (err) {
+    log.error('library', `could not write ${path}`, err)
+    throw err
+  }
 }
 
 /**
@@ -125,11 +140,15 @@ export class Library {
 
   /** Marca como interrumpidas las entradas que quedaron a medias al cerrar la app. */
   async recoverInterrupted(): Promise<void> {
+    let recovered = 0
     for (const meta of await this.list()) {
       if (meta.status === 'queued' || meta.status === 'processing') {
         const hasTranscript = (await this.getTranscript(meta.id)) !== null
         await this.updateMeta(meta.id, { status: hasTranscript ? 'transcribed' : 'cancelled' })
+        recovered++
       }
     }
+    // Entradas que quedaron a medias: la app se cerró (o se cayó) en mitad de un trabajo.
+    if (recovered) log.warn('library', `${recovered} interrupted entries recovered on startup`)
   }
 }

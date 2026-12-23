@@ -1,4 +1,5 @@
 import {
+  app,
   BrowserWindow,
   dialog,
   ipcMain,
@@ -20,6 +21,8 @@ import type { ChatGPTAccount } from './accounts/chatgpt'
 import { exportEntry } from './export'
 import type { JobManager } from './jobs'
 import type { Library } from './library'
+import { log, logsDir } from './log'
+import { createRendererLogSink } from './renderer-log'
 import type { SettingsStore } from './settings'
 import type { Updater } from './updater'
 import { listAnthropicModels } from './summary/anthropic'
@@ -53,6 +56,8 @@ function handle<A extends unknown[], T>(
     } catch (err) {
       const error = toAppError(err)
       if (error.code === 'UNKNOWN') console.error(`[ipc] ${channel}`, err)
+      if (error.code !== 'CANCELLED')
+        log.error('ipc', `${channel} -> ${error.code}${error.detail ? ` (${error.detail})` : ''}`)
       return { ok: false, error }
     }
   })
@@ -115,20 +120,34 @@ export function registerIpc({
     downloads.set(id, controller)
     const emit = (p: ModelDownloadProgress): void => broadcast(IPC.whisperModelsProgress, p)
     emit({ id, received: 0, total: null, state: 'downloading' })
+    const started = Date.now()
+    let bytes = 0
+    log.info('models', `download of ${id} started`)
     downloadModel(modelsDir(), id, {
       signal: controller.signal,
-      onProgress: (received, total) => emit({ id, received, total, state: 'downloading' })
+      onProgress: (received, total) => {
+        bytes = received
+        emit({ id, received, total, state: 'downloading' })
+      }
     })
       .then(async () => {
+        log.info('models', `download of ${id} done: ${bytes} bytes in ${Date.now() - started} ms`)
         // Si el modelo en uso no está instalado, pasar a usar el recién descargado.
         const active = settings.get().transcription.localModel
         if (!(await isModelInstalled(modelsDir(), active))) {
+          log.info('models', `active model ${active} is not installed, switching to ${id}`)
           await settings.update({ transcription: { localModel: id } })
         }
         emit({ id, received: 0, total: null, state: 'done' })
       })
       .catch((err) => {
         const error = toAppError(err)
+        if (error.code === 'CANCELLED') log.info('models', `download of ${id} cancelled`)
+        else
+          log.error(
+            'models',
+            `download of ${id} failed after ${bytes} bytes: ${error.code}${error.detail ? ` (${error.detail})` : ''}`
+          )
         emit({
           id,
           received: 0,
@@ -142,10 +161,14 @@ export function registerIpc({
   handle(IPC.whisperModelsCancel, (_e, id: string) => downloads.get(id)?.abort())
   handle(IPC.whisperModelsDelete, async (_e, id: string) => {
     await deleteModel(modelsDir(), id)
+    log.info('models', `model ${id} deleted`)
     // Si se borró el modelo en uso, pasar a otro que siga instalado.
     if (settings.get().transcription.localModel === id) {
       const fallback = (await listModels(modelsDir())).find((m) => m.installed)
-      if (fallback) await settings.update({ transcription: { localModel: fallback.id } })
+      if (fallback) {
+        log.info('models', `active model deleted, switching to ${fallback.id}`)
+        await settings.update({ transcription: { localModel: fallback.id } })
+      }
     }
   })
 
@@ -213,6 +236,16 @@ export function registerIpc({
     if (!/^https:\/\//.test(url)) return
     await shell.openExternal(url)
   })
+  handle(IPC.openLogsFolder, async () => {
+    await shell.openPath(logsDir(app.getPath('userData')))
+  })
+  // Errores y avisos de la interfaz: llegan sin esperar respuesta.
+  const rendererLog = createRendererLogSink({
+    write: (level, scope, message) => log[level](scope, message)
+  })
+  ipcMain.on(IPC.logRenderer, (_e, level: unknown, scope: unknown, message: unknown) =>
+    rendererLog(level, scope, message)
+  )
 
   // Actualizaciones
   handle(IPC.updateGetState, () => updater.getState())
