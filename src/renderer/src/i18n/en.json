@@ -231,6 +231,11 @@
     "ja": "Japanese",
     "zh": "Chinese"
   },
+  "crash": {
+    "title": "Something went wrong in NoteTaker",
+    "body": "The screen could not be shown. Your recordings and transcripts are safe. Reload to continue; if it happens again, the log helps find out why.",
+    "reload": "Reload"
+  },
   "errors": {
     "NO_API_KEY_ANTHROPIC": "Missing Anthropic API key. Add it in Settings → Accounts & API keys.",
     "NO_API_KEY_OPENAI": "Missing OpenAI API key. Add it, or connect your ChatGPT account, in Settings → Accounts & API keys.",

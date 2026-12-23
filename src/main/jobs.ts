@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto'
-import { mkdir, rm, writeFile } from 'fs/promises'
+import { mkdir, rm, stat, writeFile } from 'fs/promises'
 import { basename, extname, join } from 'path'
 import { AppErrorException, toAppError } from '@shared/errors'
 import type {
@@ -13,6 +13,7 @@ import type {
 } from '@shared/types'
 import type { ChatGPTAccount } from './accounts/chatgpt'
 import type { Library } from './library'
+import { log, protectPath } from './log'
 import { convertToMp3Chunks, convertToWav16k } from './media/ffmpeg'
 import type { SettingsStore } from './settings'
 import { summarizeWithAnthropic } from './summary/anthropic'
@@ -39,6 +40,9 @@ export interface JobPaths {
   temp(): string
 }
 
+/** Id corto para el log. */
+const short = (id: string): string => id.slice(0, 8)
+
 const RECORDING_EXT: Record<string, string> = {
   'audio/webm': '.webm',
   'audio/ogg': '.ogg',
@@ -49,6 +53,8 @@ const RECORDING_EXT: Record<string, string> = {
 export class JobManager {
   private readonly controllers = new Map<string, AbortController>()
   private readonly active = new Map<string, JobProgress>()
+  /** Inicio de cada trabajo (epoch ms), para registrar cuánto tardó. */
+  private readonly startedAt = new Map<string, number>()
   /** Las transcripciones van en serie: whisper local ya usa todos los núcleos. */
   private queue: Promise<void> = Promise.resolve()
 
@@ -76,6 +82,10 @@ export class JobManager {
       sourcePath: path,
       isRecording: false
     })
+    log.info(
+      'job',
+      `entry ${short(meta.id)} created from a ${extname(name) || 'no-extension'} file`
+    )
     this.events.libraryChanged()
     return this.enqueueTranscription(meta.id, path)
   }
@@ -95,6 +105,10 @@ export class JobManager {
     })
     const file = join(this.library.entryDir(meta.id), `recording${ext}`)
     await writeFile(file, Buffer.from(data))
+    log.info(
+      'job',
+      `entry ${short(meta.id)} created from a recording (${mimeType}, ${data.byteLength} bytes)`
+    )
     await this.library.updateMeta(meta.id, { sourcePath: file })
     this.events.libraryChanged()
     return this.enqueueTranscription(meta.id, file)
@@ -104,6 +118,7 @@ export class JobManager {
   async retry(entryId: string): Promise<JobStarted> {
     const meta = await this.library.getMeta(entryId)
     if (!meta.sourcePath) throw new AppErrorException('NOT_FOUND', entryId)
+    log.info('job', `retrying entry ${short(entryId)} (was ${meta.status})`)
     await this.library.updateMeta(entryId, { status: 'queued', error: null })
     this.events.libraryChanged()
     return this.enqueueTranscription(entryId, meta.sourcePath)
@@ -123,11 +138,16 @@ export class JobManager {
     const jobId = randomUUID()
     const controller = new AbortController()
     this.controllers.set(jobId, controller)
+    this.startedAt.set(jobId, Date.now())
+    log.info('job', `${kind} ${short(jobId)} started for entry ${short(entryId)}`)
     this.emitProgress({ jobId, entryId, kind, stage, percent: null })
     return { jobId, signal: controller.signal }
   }
 
   private emitProgress(p: JobProgress): void {
+    const prev = this.active.get(p.jobId)
+    // Solo los cambios de etapa: el porcentaje llega muchas veces por segundo.
+    if (prev && prev.stage !== p.stage) log.info('job', `${p.kind} ${short(p.jobId)} -> ${p.stage}`)
     this.active.set(p.jobId, p)
     this.events.progress(p)
   }
@@ -135,12 +155,26 @@ export class JobManager {
   private finish(jobId: string, entryId: string, kind: JobKind, error: JobFinished['error']): void {
     this.controllers.delete(jobId)
     this.active.delete(jobId)
+    const ms = Date.now() - (this.startedAt.get(jobId) ?? Date.now())
+    this.startedAt.delete(jobId)
+    const outcome = !error
+      ? 'ok'
+      : error.code === 'CANCELLED'
+        ? 'cancelled'
+        : `${error.code}${error.detail ? ` (${error.detail})` : ''}`
+    const line = `${kind} ${short(jobId)} for entry ${short(entryId)} finished in ${ms} ms: ${outcome}`
+    if (error && error.code !== 'CANCELLED') log.error('job', line)
+    else log.info('job', line)
     this.events.finished({ jobId, entryId, kind, error })
   }
 
   private enqueueTranscription(entryId: string, input: string): JobStarted {
     const { jobId, signal } = this.register(entryId, 'transcription', 'queued')
-    this.queue = this.queue.then(() => this.runTranscription(jobId, entryId, input, signal))
+    // La ruta del usuario no aparece en el log (tampoco dentro de la salida de ffmpeg o whisper).
+    const unprotect = protectPath(input)
+    this.queue = this.queue.then(() =>
+      this.runTranscription(jobId, entryId, input, signal).finally(unprotect)
+    )
     return { jobId, entryId }
   }
 
@@ -164,6 +198,14 @@ export class JobManager {
       if (signal.aborted) throw new AppErrorException('CANCELLED')
       const { transcription: cfg, summary } = this.settings.get()
       const model = cfg.engine === 'local' ? cfg.localModel : cfg.openaiModel
+      const size = await stat(input).then(
+        (st) => `${st.size} bytes`,
+        (err: NodeJS.ErrnoException) => `stat failed: ${err.code ?? err.message}`
+      )
+      log.info(
+        'job',
+        `transcription ${short(jobId)}: engine=${cfg.engine} model=${model} language=${cfg.language} input=${extname(input) || 'no-extension'} ${size}${cfg.engine === 'local' ? ` threads=${cfg.threads} gpu=${cfg.useGpu}` : ''}`
+      )
 
       await this.library.updateMeta(entryId, {
         status: 'processing',
@@ -237,8 +279,17 @@ export class JobManager {
       this.finish(jobId, entryId, 'transcription', null)
 
       // Sin credencial no se autorresume: el inicio ya avisa y el usuario puede generarlo luego.
+      log.info(
+        'job',
+        `transcription ${short(jobId)}: ${transcript.segments.length} segments, ${durationSec ?? '?'} s, language=${transcript.language ?? '?'}`
+      )
       if (summary.autoSummarize && this.settings.hasSummaryCredential(summary.provider)) {
         this.summarize(entryId, summary.defaultTemplateId)
+      } else if (summary.autoSummarize) {
+        log.info(
+          'job',
+          `auto-summary skipped for entry ${short(entryId)}: no ${summary.provider} credential`
+        )
       }
     } catch (err) {
       const error = toAppError(err)
@@ -278,6 +329,16 @@ export class JobManager {
         lang: uiLanguage
       })
       const onDelta = (text: string): void => this.events.delta({ jobId, entryId, text })
+      const auth =
+        cfg.provider === 'anthropic'
+          ? 'api-key'
+          : cfg.openaiAuth === 'account'
+            ? 'account'
+            : 'api-key'
+      log.info(
+        'job',
+        `summary ${short(jobId)}: provider=${cfg.provider} auth=${auth} template=${template.id} segments=${transcript.segments.length}`
+      )
 
       let markdown: string
       let model: string
@@ -315,6 +376,7 @@ export class JobManager {
         })
       }
 
+      log.info('job', `summary ${short(jobId)}: model=${model}, ${markdown.length} chars`)
       await this.library.addSummary(entryId, {
         templateId: template.id,
         templateName: template.name,

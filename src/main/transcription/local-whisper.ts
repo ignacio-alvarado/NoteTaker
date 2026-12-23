@@ -4,6 +4,7 @@ import { cpus } from 'os'
 import { AppErrorException } from '@shared/errors'
 import { segmentsToText } from '@shared/format'
 import type { Segment, Transcript } from '@shared/types'
+import { log } from '../log'
 
 export interface LocalWhisperOptions {
   binary: string
@@ -61,12 +62,14 @@ export function defaultThreads(): number {
 export async function transcribeLocal(opts: LocalWhisperOptions): Promise<Transcript> {
   try {
     await access(opts.binary)
-  } catch {
+  } catch (err) {
+    log.error('whisper', `binary not accessible: ${opts.binary}`, err)
     throw new AppErrorException('WHISPER_BINARY_MISSING', opts.binary)
   }
   try {
     await access(opts.modelPath)
-  } catch {
+  } catch (err) {
+    log.error('whisper', `model not accessible: ${opts.modelPath}`, err)
     throw new AppErrorException('NO_LOCAL_MODEL', opts.modelPath)
   }
 
@@ -97,12 +100,19 @@ export async function transcribeLocal(opts: LocalWhisperOptions): Promise<Transc
       if (pct !== null) opts.onProgress?.(pct / 100)
     })
     child.on('error', (err) => {
-      if (opts.signal?.aborted) reject(new AppErrorException('CANCELLED'))
-      else reject(new AppErrorException('WHISPER_FAILED', err.message))
+      if (opts.signal?.aborted) return reject(new AppErrorException('CANCELLED'))
+      // ENOENT/EPERM: el ejecutable falta o un antivirus lo bloquea.
+      log.error('whisper', `could not start ${opts.binary}`, err)
+      reject(new AppErrorException('WHISPER_FAILED', err.message))
     })
-    child.on('close', (code) => {
+    child.on('close', (code, signal) => {
       if (opts.signal?.aborted) return reject(new AppErrorException('CANCELLED'))
       if (code === 0) return resolve()
+      // En Windows un código como 3221225781 (0xC0000135) indica que falta una DLL.
+      log.error(
+        'whisper',
+        `exited with code ${code}${signal ? ` (${signal})` : ''}: ${tail.trim().split('\n').slice(-10).join('\n')}`
+      )
       const lastLines = tail.trim().split('\n').slice(-4).join('\n')
       reject(new AppErrorException('WHISPER_FAILED', lastLines || `exit code ${code}`))
     })

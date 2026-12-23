@@ -2,6 +2,7 @@ import { spawn } from 'child_process'
 import { mkdir, readFile } from 'fs/promises'
 import { join } from 'path'
 import { AppErrorException } from '@shared/errors'
+import { log } from '../log'
 
 const DURATION_RE = /Duration:\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)/
 const TIME_RE = /time=\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)/g
@@ -59,12 +60,18 @@ export function runFfmpeg(
     })
 
     child.on('error', (err) => {
-      if (opts.signal?.aborted) reject(new AppErrorException('CANCELLED'))
-      else reject(new AppErrorException('FFMPEG_FAILED', err.message))
+      if (opts.signal?.aborted) return reject(new AppErrorException('CANCELLED'))
+      // ENOENT/EPERM: el ejecutable falta o un antivirus lo bloquea.
+      log.error('ffmpeg', `could not start ${ffmpegPath}`, err)
+      reject(new AppErrorException('FFMPEG_FAILED', err.message))
     })
-    child.on('close', (code) => {
+    child.on('close', (code, signal) => {
       if (opts.signal?.aborted) return reject(new AppErrorException('CANCELLED'))
       if (code === 0) return resolve({ durationSec })
+      log.error(
+        'ffmpeg',
+        `exited with code ${code}${signal ? ` (${signal})` : ''}: ${tail.trim().split('\n').slice(-10).join('\n')}`
+      )
       const lastLines = tail.trim().split('\n').slice(-3).join('\n')
       reject(new AppErrorException('FFMPEG_FAILED', lastLines || `exit code ${code}`))
     })

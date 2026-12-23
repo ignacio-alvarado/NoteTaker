@@ -1,4 +1,5 @@
 import { app, BrowserWindow, nativeTheme, safeStorage, session, shell } from 'electron'
+import { release } from 'os'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { IPC } from '@shared/ipc'
@@ -17,6 +18,14 @@ import { Updater } from './updater'
 if (process.env['NOTETAKER_USER_DATA']) app.setPath('userData', process.env['NOTETAKER_USER_DATA'])
 
 let mainWindow: BrowserWindow | null = null
+
+// Fallos fuera de cualquier `catch`. El monitor registra sin cambiar lo que Electron hace por defecto.
+process.on('uncaughtExceptionMonitor', (err, origin) =>
+  log.error('process', `uncaught exception (${origin})`, err, { stack: true })
+)
+process.on('unhandledRejection', (reason) =>
+  log.error('process', 'unhandled rejection', reason, { stack: true })
+)
 
 function broadcast(channel: string, payload: unknown): void {
   for (const win of BrowserWindow.getAllWindows()) {
@@ -48,6 +57,14 @@ function createWindow(): void {
 
   mainWindow.on('ready-to-show', () => mainWindow?.show())
   mainWindow.on('closed', () => (mainWindow = null))
+  mainWindow.on('unresponsive', () => log.warn('window', 'window is not responding'))
+  mainWindow.on('responsive', () => log.info('window', 'window is responding again'))
+  mainWindow.webContents.on('did-fail-load', (_e, code, description, _url, isMainFrame) => {
+    if (isMainFrame) log.error('window', `failed to load the interface: ${code} ${description}`)
+  })
+  mainWindow.webContents.on('preload-error', (_e, _path, err) =>
+    log.error('window', 'preload script failed', err, { stack: true })
+  )
 
   // Los enlaces externos se abren en el navegador; nunca se navega dentro de la app.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -83,8 +100,28 @@ function configurePermissions(): void {
 app.whenReady().then(async () => {
   electronApp.setAppUserModelId('com.notetaker.app')
   initLog(logsDir(app.getPath('userData')))
-  log.info('app', `NoteTaker ${app.getVersion()} on ${process.platform} ${process.arch}`)
+  log.session({
+    version: app.getVersion(),
+    os: `${process.platform} ${release()}`,
+    arch: process.arch,
+    locale: app.getLocale(),
+    packaged: app.isPackaged,
+    electron: process.versions.electron,
+    node: process.versions.node
+  })
   trustSystemCertificates()
+
+  // Procesos que se caen: la ventana (pantalla en blanco), la GPU, la red…
+  app.on('render-process-gone', (_e, _wc, details) =>
+    log.error('process', `renderer gone: ${details.reason} (exit code ${details.exitCode})`)
+  )
+  app.on('child-process-gone', (_e, details) => {
+    if (details.reason === 'clean-exit') return
+    log.error(
+      'process',
+      `${details.type} process gone: ${details.reason} (exit code ${details.exitCode})${details.name ? ` ${details.name}` : ''}`
+    )
+  })
 
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)

@@ -11,6 +11,7 @@ import type {
 } from '@shared/types'
 import { api, ApiError, asAppError } from './api'
 import { AppContext, translateError, type AppContextValue, type Toast } from './context'
+import { logLine } from './log'
 
 let toastSeq = 0
 
@@ -43,7 +44,12 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
   }, [])
 
   const notifyError = useCallback(
-    (err: unknown) => notify('error', translateError(asAppError(err))),
+    (err: unknown) => {
+      const error = asAppError(err)
+      // Cada error que ve el usuario queda también en el log, con su código (no el texto traducido).
+      logLine('error', 'toast', `${error.code}${error.detail ? ` (${error.detail})` : ''}`)
+      notify('error', translateError(error))
+    },
     [notify]
   )
 
