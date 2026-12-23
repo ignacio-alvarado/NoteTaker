@@ -7,6 +7,8 @@ import { ChatGPTAccount } from './accounts/chatgpt'
 import { registerIpc } from './ipc'
 import { JobManager } from './jobs'
 import { Library } from './library'
+import { initLog, log, logsDir } from './log'
+import { systemFetch, trustSystemCertificates } from './net'
 import { ffmpegPath, libraryDir, modelsDir, tempDir, whisperCliPath } from './paths'
 import { SettingsStore } from './settings'
 import { Updater } from './updater'
@@ -80,6 +82,9 @@ function configurePermissions(): void {
 
 app.whenReady().then(async () => {
   electronApp.setAppUserModelId('com.notetaker.app')
+  initLog(logsDir(app.getPath('userData')))
+  log.info('app', `NoteTaker ${app.getVersion()} on ${process.platform} ${process.arch}`)
+  trustSystemCertificates()
 
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
@@ -109,7 +114,9 @@ app.whenReady().then(async () => {
       decrypt: (stored) => safeStorage.decryptString(Buffer.from(stored, 'base64'))
     },
     openBrowser: (url) => shell.openExternal(url),
-    onChange: () => settings.notifyChanged()
+    onChange: () => settings.notifyChanged(),
+    fetch: systemFetch,
+    language: () => settings.get().uiLanguage
   })
   settings.attachAccounts({ chatgpt: () => chatgpt.info() })
 

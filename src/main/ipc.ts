@@ -1,4 +1,5 @@
 import {
+  app,
   BrowserWindow,
   dialog,
   ipcMain,
@@ -20,6 +21,7 @@ import type { ChatGPTAccount } from './accounts/chatgpt'
 import { exportEntry } from './export'
 import type { JobManager } from './jobs'
 import type { Library } from './library'
+import { log, logsDir } from './log'
 import type { SettingsStore } from './settings'
 import type { Updater } from './updater'
 import { listAnthropicModels } from './summary/anthropic'
@@ -53,6 +55,8 @@ function handle<A extends unknown[], T>(
     } catch (err) {
       const error = toAppError(err)
       if (error.code === 'UNKNOWN') console.error(`[ipc] ${channel}`, err)
+      if (error.code !== 'CANCELLED')
+        log.error('ipc', `${channel} -> ${error.code}${error.detail ? ` (${error.detail})` : ''}`)
       return { ok: false, error }
     }
   })
@@ -212,6 +216,9 @@ export function registerIpc({
   handle(IPC.openExternal, async (_e, url: string) => {
     if (!/^https:\/\//.test(url)) return
     await shell.openExternal(url)
+  })
+  handle(IPC.openLogsFolder, async () => {
+    await shell.openPath(logsDir(app.getPath('userData')))
   })
 
   // Actualizaciones
