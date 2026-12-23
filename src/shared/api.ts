@@ -69,6 +69,8 @@ export interface PreloadApi {
     summaryId?: string
   ): Promise<Result<string | null>>
   openExternal(url: string): Promise<Result<void>>
+  /** Abre la carpeta del log de diagnóstico. */
+  openLogsFolder(): Promise<Result<void>>
 
   getUpdateState(): Promise<Result<UpdateState>>
   checkForUpdates(): Promise<Result<UpdateState>>

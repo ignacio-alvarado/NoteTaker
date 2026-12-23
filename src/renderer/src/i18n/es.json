@@ -118,7 +118,10 @@
       "theme": "Tema",
       "themeSystem": "Sistema",
       "themeLight": "Claro",
-      "themeDark": "Oscuro"
+      "themeDark": "Oscuro",
+      "diagnostics": "Diagnóstico",
+      "diagnosticsHint": "Si algo falla, el log ayuda a saber por qué. No contiene claves ni tokens.",
+      "openLogs": "Abrir carpeta de logs"
     },
     "transcription": {
       "engine": "Motor de transcripción",
@@ -238,7 +241,7 @@
     "EMPTY_TRANSCRIPT": "No se detectó voz en el audio.",
     "AUTH_FAILED": "La API key no es válida o no tiene permisos.",
     "RATE_LIMITED": "Se alcanzó el límite de uso de la API. Prueba de nuevo en unos minutos.",
-    "NETWORK": "No hay conexión con el servicio. Revisa tu conexión a internet.",
+    "NETWORK": "No hay conexión con el servicio. Revisa tu conexión a internet, el proxy o el antivirus.",
     "REFUSAL": "El modelo rechazó generar este resumen",
     "OUTPUT_TRUNCATED": "La respuesta del modelo se cortó antes de terminar.",
     "API_ERROR": "La API devolvió un error",
@@ -251,6 +254,7 @@
     "ACCOUNT_NOT_ELIGIBLE": "Esta cuenta no puede usarse desde NoteTaker: hace falta ChatGPT Plus o Pro, o se denegó el permiso.",
     "USAGE_LIMIT": "Se alcanzó el límite de uso de tu plan. Espera a que se renueve o revisa el uso en los ajustes de tu cuenta.",
     "SIGN_IN_FAILED": "No se pudo iniciar sesión",
+    "CLOCK_SKEW": "La hora del equipo no es correcta. Activa «Establecer la hora automáticamente» en la configuración del sistema y vuelve a intentarlo.",
     "UNKNOWN": "Ocurrió un error inesperado"
   }
 }

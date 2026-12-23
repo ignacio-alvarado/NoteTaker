@@ -37,13 +37,15 @@ export interface AppContextValue {
   /** Descargas de modelos en curso, por id de modelo. */
   modelDownloads: Record<string, ModelDownloadProgress>
   update: UpdateState | null
+  /** Inicio de sesión con ChatGPT en curso (esperando al navegador). */
+  chatgptSigningIn: boolean
 
   select(id: string | null): void
   openSettings(tab?: string): void
   closeSettings(): void
   updateSettings(patch: SettingsPatch): Promise<void>
   setApiKey(provider: SummaryProvider, key: string | null): Promise<void>
-  /** Conecta la cuenta de ChatGPT; lanza ApiError si falla o se cancela. */
+  /** Conecta la cuenta de ChatGPT; los errores (salvo cancelar) se notifican como aviso. */
   signInChatGPT(): Promise<void>
   cancelChatGPTSignIn(): Promise<void>
   signOutChatGPT(): Promise<void>
@@ -74,7 +76,9 @@ export function translateError(error: AppError): string {
       'DOWNLOAD_FAILED',
       'UPDATE_FAILED',
       'REFUSAL',
-      'SIGN_IN_FAILED'
+      'SIGN_IN_FAILED',
+      'NETWORK',
+      'CLOCK_SKEW'
     ].includes(error.code)
     ? `${base} (${error.detail})`
     : base

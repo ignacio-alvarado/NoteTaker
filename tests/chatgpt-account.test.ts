@@ -13,6 +13,7 @@ import {
   buildAuthorizeUrl,
   ChatGPTAccount,
   pkceChallenge,
+  renameWithRetry,
   type SecretBox
 } from '../src/main/accounts/chatgpt'
 import { AppErrorException } from '../src/shared/errors'
@@ -36,6 +37,9 @@ let mock: {
   refreshError: string | null
   idTokenNonce: string | null
   refreshCount: number
+  /** Desfase (s) entre el reloj del servidor y el del equipo: negativo si el equipo va adelantado. */
+  serverClockOffset: number
+  exchangeError: string | null
 }
 
 const secrets: SecretBox = {
@@ -46,13 +50,15 @@ const secrets: SecretBox = {
 
 function idToken(nonce: string): string {
   const header = Buffer.from(JSON.stringify({ alg: 'RS256', kid: 'k1' })).toString('base64url')
+  const now = Math.floor(Date.now() / 1000) + mock.serverClockOffset
   const payload = Buffer.from(
     JSON.stringify({
       iss: base,
       aud: ISSUED_CLIENT,
       sub: 'user-1',
       email: 'ana@example.com',
-      exp: Math.floor(Date.now() / 1000) + 3600,
+      iat: now,
+      exp: now + 3600,
       nonce
     })
   ).toString('base64url')
@@ -112,6 +118,7 @@ beforeAll(async () => {
           scope: FULL_SCOPE
         })
       }
+      if (mock.exchangeError) return json(res, 400, { error: mock.exchangeError })
       return json(res, 200, {
         access_token: 'access-1',
         refresh_token: 'refresh-1',
@@ -141,7 +148,9 @@ beforeEach(async () => {
     revoked: [],
     refreshError: null,
     idTokenNonce: null,
-    refreshCount: 0
+    refreshCount: 0,
+    serverClockOffset: 0,
+    exchangeError: null
   }
 })
 
@@ -151,7 +160,7 @@ beforeEach(async () => {
  */
 function browser(
   override: Record<string, string> = {},
-  seen: { url?: URL } = {}
+  seen: { url?: URL; page?: Promise<string> } = {}
 ): (url: string) => Promise<void> {
   return async (raw) => {
     const url = new URL(raw)
@@ -164,16 +173,22 @@ function browser(
     callback.searchParams.set('client_id', ISSUED_CLIENT)
     for (const [k, v] of Object.entries(override)) callback.searchParams.set(k, v)
     // Como un navegador: la petición sale después de que openExternal resuelva.
-    setTimeout(() => void fetch(callback), 0)
+    seen.page = new Promise((resolve) =>
+      setTimeout(() => resolve(fetch(callback).then((r) => r.text())), 0)
+    )
   }
 }
 
-function account(openBrowser: (url: string) => Promise<void>): ChatGPTAccount {
+function account(
+  openBrowser: (url: string) => Promise<void>,
+  fetchImpl?: typeof fetch
+): ChatGPTAccount {
   return new ChatGPTAccount({
     dir,
     secrets,
     openBrowser,
-    endpoints: { issuer: base, apiBase: base }
+    endpoints: { issuer: base, apiBase: base },
+    fetch: fetchImpl
   })
 }
 
@@ -269,6 +284,66 @@ describe('ChatGPTAccount.signIn', () => {
     expect(err.code).toBe('SIGN_IN_FAILED')
   })
 
+  it('tells the browser it is connected only once the session is saved', async () => {
+    const seen: { page?: Promise<string> } = {}
+    const acc = account(browser({}, seen))
+    await acc.signIn()
+    expect(await seen.page).toContain('NoteTaker ya está conectado')
+  })
+
+  it('tells the browser it failed when the code exchange fails', async () => {
+    mock.exchangeError = 'invalid_grant'
+    const seen: { page?: Promise<string> } = {}
+    const acc = account(browser({}, seen))
+    const err = await acc.signIn().catch((e) => e)
+    expect(err.code).toBe('SIGN_IN_FAILED')
+    expect(acc.info()).toBeNull()
+    const page = await seen.page
+    expect(page).toContain('No se pudo conectar')
+    expect(page).not.toContain('ya está conectado')
+  })
+
+  it('uses the injected fetch for every request to OpenAI', async () => {
+    const urls: string[] = []
+    const spy: typeof fetch = (input, init) => {
+      urls.push(String(input))
+      return fetch(input, init)
+    }
+    await account(browser(), spy).signIn()
+    expect(urls.some((u) => u.endsWith('/api/accounts/oauth/token'))).toBe(true)
+    expect(urls.some((u) => u.endsWith('/jwks'))).toBe(true)
+  })
+
+  it('reports network failures with the host and the real cause', async () => {
+    const broken: typeof fetch = async () => {
+      throw new TypeError('fetch failed', {
+        cause: Object.assign(new Error('unable to get local issuer certificate'), {
+          code: 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY'
+        })
+      })
+    }
+    const err = await account(browser(), broken)
+      .signIn()
+      .catch((e) => e)
+    expect(err.code).toBe('NETWORK')
+    expect(err.detail).toContain('127.0.0.1')
+    expect(err.detail).toContain('UNABLE_TO_GET_ISSUER_CERT_LOCALLY')
+  })
+
+  it('accepts a small clock difference', async () => {
+    mock.serverClockOffset = 3 * 60
+    expect(await account(browser()).signIn()).toEqual({ email: 'ana@example.com' })
+  })
+
+  it('reports a wrong computer clock instead of a generic failure', async () => {
+    mock.serverClockOffset = -2 * 3600 // el equipo va 2 h adelantado
+    const acc = account(browser())
+    const err = await acc.signIn().catch((e) => e)
+    expect(err.code).toBe('CLOCK_SKEW')
+    expect(err.detail).toBe('+120 min')
+    expect(acc.info()).toBeNull()
+  })
+
   it('can be cancelled while waiting for the browser', async () => {
     const acc = account(async () => {
       setTimeout(() => acc.cancelSignIn(), 0)
@@ -307,6 +382,19 @@ describe('ChatGPTAccount tokens', () => {
     expect(acc.info()).toBeNull()
   })
 
+  it('also signs out on an expired or invalidated refresh token', async () => {
+    for (const code of ['refresh_token_expired', 'refresh_token_invalidated']) {
+      mock.expiresIn = 30
+      mock.refreshError = null
+      const acc = account(browser())
+      await acc.signIn()
+      mock.refreshError = code
+      const err = await acc.getAccessToken().catch((e) => e)
+      expect(err.code).toBe('ACCOUNT_SIGNED_OUT')
+      expect(acc.info()).toBeNull()
+    }
+  })
+
   it('revokes the refresh token on sign-out', async () => {
     const acc = account(browser())
     await acc.signIn()
@@ -322,5 +410,42 @@ describe('ChatGPTAccount tokens', () => {
     const acc = account(browser())
     await acc.signIn()
     expect(await acc.listModels()).toEqual([{ slug: 'gpt-plan', displayName: 'GPT Plan' }])
+  })
+})
+
+describe('renameWithRetry', () => {
+  const fsError = (code: string): NodeJS.ErrnoException => Object.assign(new Error(code), { code })
+
+  it('retries while Windows keeps the file locked', async () => {
+    let calls = 0
+    await renameWithRetry(
+      'a',
+      'b',
+      async () => {
+        if (++calls < 3) throw fsError('EPERM')
+      },
+      [1, 1, 1]
+    )
+    expect(calls).toBe(3)
+  })
+
+  it('gives up after the last attempt and on other errors', async () => {
+    let calls = 0
+    const locked = async (): Promise<void> => {
+      calls++
+      throw fsError('EBUSY')
+    }
+    await expect(renameWithRetry('a', 'b', locked, [1, 1])).rejects.toMatchObject({ code: 'EBUSY' })
+    expect(calls).toBe(3)
+
+    calls = 0
+    const missing = async (): Promise<void> => {
+      calls++
+      throw fsError('ENOENT')
+    }
+    await expect(renameWithRetry('a', 'b', missing, [1, 1])).rejects.toMatchObject({
+      code: 'ENOENT'
+    })
+    expect(calls).toBe(1)
   })
 })
