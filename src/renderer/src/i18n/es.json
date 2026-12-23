@@ -231,6 +231,11 @@
     "ja": "Japonés",
     "zh": "Chino"
   },
+  "crash": {
+    "title": "Algo falló en NoteTaker",
+    "body": "La pantalla no se pudo mostrar. Tus grabaciones y transcripciones están a salvo. Recarga para seguir; si vuelve a pasar, el log ayuda a saber por qué.",
+    "reload": "Recargar"
+  },
   "errors": {
     "NO_API_KEY_ANTHROPIC": "Falta la API key de Anthropic. Añádela en Ajustes → Cuentas y API keys.",
     "NO_API_KEY_OPENAI": "Falta la API key de OpenAI. Añádela, o conecta tu cuenta de ChatGPT, en Ajustes → Cuentas y API keys.",
