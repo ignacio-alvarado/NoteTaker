@@ -33,6 +33,7 @@
     "formats": "MP3, WAV, M4A, FLAC, OGG, MP4, MOV, MKV, WEBM y más",
     "pipeline": "Transcripción: <1>{{engine}}</1> · Resumen: <3>{{provider}}</3>",
     "warnNoModel": "No hay ningún modelo de Whisper descargado para la transcripción local.",
+    "downloadingModel": "Descargando el modelo {{model}} para transcribir en local…",
     "warnNoOpenAIKeyTranscription": "La transcripción con OpenAI necesita una API key de OpenAI.",
     "warnNoSummaryKey": "Añade una API key (Anthropic u OpenAI) o conecta tu cuenta de ChatGPT para generar resúmenes.",
     "warnProviderKey": "El proveedor de resúmenes seleccionado no tiene cuenta ni API key configurada.",
@@ -103,6 +104,35 @@
   },
   "export": {
     "saved": "Guardado en {{path}}"
+  },
+  "setup": {
+    "title": "Te damos la bienvenida a NoteTaker",
+    "subtitle": "Dos pasos y listo. Ya dejamos elegidas las opciones recomendadas.",
+    "step": "Paso {{current}} de {{total}}",
+    "continue": "Continuar",
+    "back": "Atrás",
+    "later": "Configurar más tarde",
+    "finish": "Empezar",
+    "downloading": "Descargando {{model}}…",
+    "transcription": {
+      "title": "Motor de transcripción",
+      "subtitle": "Cómo se convierte el audio en texto. Puedes cambiarlo cuando quieras en Ajustes.",
+      "willDownload": "Se descargará el modelo {{model}} ({{size}} MB) en segundo plano.",
+      "installed": "El modelo {{model}} ya está instalado.",
+      "installedTag": "instalado",
+      "changeModel": "Cambiar modelo",
+      "openaiKey": "API key de OpenAI",
+      "openaiKeyHint": "Transcribir con OpenAI necesita una API key; la cuenta de ChatGPT no cubre la transcripción."
+    },
+    "summary": {
+      "title": "Resúmenes",
+      "subtitle": "Conecta tu cuenta de ChatGPT para resumir las transcripciones con tu plan.",
+      "subtitleApiKey": "Elige el proveedor y pega tu API key. Se paga por uso en la consola del proveedor.",
+      "connected": "Cuenta de ChatGPT conectada",
+      "chatgptHint": "Necesitas ChatGPT Plus o Pro. Se abrirá el navegador para iniciar sesión y el uso cuenta contra los límites de tu plan.",
+      "useApiKey": "Prefiero usar una API key (Claude u OpenAI)",
+      "useChatGPT": "Usar mi cuenta de ChatGPT"
+    }
   },
   "settings": {
     "title": "Ajustes",

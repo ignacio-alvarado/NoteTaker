@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { DEFAULT_TEMPLATE_ID } from '@shared/templates'
 import type { Effort, SummaryProvider, SummaryTemplate } from '@shared/types'
 import { api } from '../lib/api'
 import { TRANSCRIPTION_LANGUAGES } from '../lib/format'
 import { useApp } from '../lib/context'
 import { CheckIcon, CloseIcon, RefreshIcon, TrashIcon } from './icons'
 import { ModelManager } from './ModelManager'
+import { ApiKeyField, RadioCard } from './settings-controls'
 import { UpdatesSection } from './UpdatesSection'
 
 const TABS = ['general', 'transcription', 'summary', 'keys', 'templates'] as const
@@ -16,10 +18,6 @@ const OPENAI_TRANSCRIPTION_MODELS = [
   'gpt-4o-transcribe',
   'gpt-4o-mini-transcribe'
 ]
-const KEY_URLS: Record<SummaryProvider, string> = {
-  anthropic: 'https://console.anthropic.com/settings/keys',
-  openai: 'https://platform.openai.com/api-keys'
-}
 const CHATGPT_USAGE_URL = 'https://chatgpt.com/#settings'
 
 function Field({
@@ -40,33 +38,28 @@ function Field({
   )
 }
 
-function RadioCard({
-  checked,
-  onSelect,
-  title,
-  description
-}: {
-  checked: boolean
-  onSelect: () => void
-  title: string
-  description?: string
-}): React.JSX.Element {
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      className={`flex-1 rounded-lg border p-3 text-left transition-colors ${
-        checked
-          ? 'border-accent-500 bg-accent-50 ring-1 ring-accent-500 dark:bg-accent-600/10'
-          : 'border-zinc-200 hover:border-zinc-300 dark:border-zinc-700 dark:hover:border-zinc-600'
-      }`}
-    >
-      <div className="text-sm font-medium">{title}</div>
-      {description && (
-        <div className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{description}</div>
-      )}
-    </button>
-  )
+/**
+ * Listas de modelos ya pedidas a la API, por selector. Vive fuera del componente para que
+ * cambiar de pestaña en Ajustes no repita la petición; guardar la promesa evita peticiones
+ * duplicadas mientras una está en curso.
+ */
+const modelCache = new Map<string, Promise<string[]>>()
+
+function fetchModels(
+  cacheKey: string,
+  provider: SummaryProvider,
+  purpose: 'summary' | 'transcription',
+  force: boolean
+): Promise<string[]> {
+  const cached = force ? undefined : modelCache.get(cacheKey)
+  if (cached) return cached
+  const request = api.listProviderModels(provider, purpose)
+  modelCache.set(cacheKey, request)
+  // Si falla, se olvida para reintentar la próxima vez que se abra la pestaña.
+  request.catch(() => {
+    if (modelCache.get(cacheKey) === request) modelCache.delete(cacheKey)
+  })
+  return request
 }
 
 /** Selector de modelo con opciones cargadas desde la API del proveedor. */
@@ -76,7 +69,8 @@ function ModelSelect({
   provider,
   purpose,
   defaults,
-  canLoad
+  canLoad,
+  cacheKey
 }: {
   value: string
   onChange: (v: string) => void
@@ -84,23 +78,51 @@ function ModelSelect({
   purpose: 'summary' | 'transcription'
   defaults: string[]
   canLoad: boolean
+  /** Identifica la lista en la caché (proveedor + modo de autenticación + uso). */
+  cacheKey: string
 }): React.JSX.Element {
   const { t } = useTranslation()
   const { notifyError } = useApp()
-  const [options, setOptions] = useState<string[]>(defaults)
-  const [loading, setLoading] = useState(false)
+  const [fetched, setFetched] = useState<{ key: string; ids: string[] } | null>(null)
+  const [autoLoaded, setAutoLoaded] = useState<string | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
 
-  async function load(): Promise<void> {
-    setLoading(true)
+  // Carga automática al mostrar el selector. Los errores no se notifican (sin conexión,
+  // clave inválida…): se quedan los modelos por defecto y el botón permite reintentar.
+  useEffect(() => {
+    if (!canLoad) {
+      modelCache.delete(cacheKey)
+      return
+    }
+    let cancelled = false
+    fetchModels(cacheKey, provider, purpose, false)
+      .then((ids) => {
+        if (!cancelled) setFetched({ key: cacheKey, ids })
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setAutoLoaded(cacheKey)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [cacheKey, provider, purpose, canLoad])
+
+  async function reload(): Promise<void> {
+    setRefreshing(true)
     try {
-      const ids = await api.listProviderModels(provider, purpose)
-      setOptions([...new Set([...defaults, ...ids])])
+      const ids = await fetchModels(cacheKey, provider, purpose, true)
+      setFetched({ key: cacheKey, ids })
     } catch (err) {
       notifyError(err)
     } finally {
-      setLoading(false)
+      setRefreshing(false)
     }
   }
+
+  const loading = refreshing || (canLoad && autoLoaded !== cacheKey)
+  const ids = canLoad && fetched?.key === cacheKey ? fetched.ids : []
+  const options = [...new Set([...defaults, ...ids])]
 
   // El modelo guardado siempre aparece, aunque no esté en la lista.
   const all = value && !options.includes(value) ? [value, ...options] : options
@@ -124,76 +146,10 @@ function ModelSelect({
         className="btn-secondary shrink-0"
         disabled={!canLoad || loading}
         title={t('settings.transcription.refresh')}
-        onClick={() => void load()}
+        onClick={() => void reload()}
       >
         <RefreshIcon size={14} className={loading ? 'animate-spin' : ''} />
       </button>
-    </div>
-  )
-}
-
-function ApiKeyField({ provider }: { provider: SummaryProvider }): React.JSX.Element {
-  const { t } = useTranslation()
-  const { settings, setApiKey, notifyError } = useApp()
-  const [value, setValue] = useState('')
-  const has = provider === 'anthropic' ? settings!.hasAnthropicKey : settings!.hasOpenAIKey
-
-  async function save(key: string | null): Promise<void> {
-    try {
-      await setApiKey(provider, key)
-      setValue('')
-    } catch (err) {
-      notifyError(err)
-    }
-  }
-
-  return (
-    <div>
-      <div className="mb-2 flex items-center gap-2">
-        {has ? (
-          <span className="flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400">
-            <CheckIcon size={12} />
-            {t('settings.keys.saved')}
-          </span>
-        ) : (
-          <span className="text-xs text-zinc-500">{t('settings.keys.notSet')}</span>
-        )}
-        <button
-          className="ml-auto text-xs text-accent-600 hover:underline"
-          onClick={() => void api.openExternal(KEY_URLS[provider])}
-        >
-          {t('settings.keys.getKey')} ↗
-        </button>
-      </div>
-      <form
-        className="flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (value.trim()) void save(value)
-        }}
-      >
-        <input
-          className="input font-mono"
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-          placeholder={has ? '••••••••••••••••' : t('settings.keys.placeholder')}
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-        />
-        <button
-          className="btn-primary"
-          type="submit"
-          disabled={!value.trim() || !settings!.encryptionAvailable}
-        >
-          {t('settings.keys.save')}
-        </button>
-        {has && (
-          <button className="btn-secondary" type="button" onClick={() => void save(null)}>
-            {t('settings.keys.remove')}
-          </button>
-        )}
-      </form>
     </div>
   )
 }
@@ -323,7 +279,7 @@ function TemplatesTab(): React.JSX.Element {
       customTemplates: custom.filter((c) => c.id !== tpl.id)
     }
     if (settings!.summary.defaultTemplateId === tpl.id)
-      patch.summary = { defaultTemplateId: 'executive' }
+      patch.summary = { defaultTemplateId: DEFAULT_TEMPLATE_ID }
     await updateSettings(patch)
   }
 
@@ -608,6 +564,7 @@ export function SettingsDialog(): React.JSX.Element | null {
                       purpose="transcription"
                       defaults={OPENAI_TRANSCRIPTION_MODELS}
                       canLoad={settings.hasOpenAIKey}
+                      cacheKey="openai-transcription"
                     />
                   </Field>
                 )}
@@ -652,6 +609,7 @@ export function SettingsDialog(): React.JSX.Element | null {
                       purpose="summary"
                       defaults={['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-4-5']}
                       canLoad={settings.hasAnthropicKey}
+                      cacheKey="anthropic"
                     />
                   ) : sm.openaiAuth === 'account' ? (
                     <ModelSelect
@@ -662,6 +620,7 @@ export function SettingsDialog(): React.JSX.Element | null {
                       purpose="summary"
                       defaults={sm.chatgptModel ? [sm.chatgptModel] : []}
                       canLoad={Boolean(settings.chatgptAccount)}
+                      cacheKey="openai-account"
                     />
                   ) : (
                     <ModelSelect
@@ -672,6 +631,7 @@ export function SettingsDialog(): React.JSX.Element | null {
                       purpose="summary"
                       defaults={['gpt-5.5']}
                       canLoad={settings.hasOpenAIKey}
+                      cacheKey="openai"
                     />
                   )}
                 </Field>

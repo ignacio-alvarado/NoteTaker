@@ -14,6 +14,7 @@ import type {
 import { renameWithRetry } from './fs-utils'
 import { log } from './log'
 import { describeSettingsChange } from './settings-diff'
+import { resolveSetupCompleted } from './settings-migrate'
 import { DEFAULT_ANTHROPIC_MODEL } from './summary/anthropic'
 import { DEFAULT_OPENAI_SUMMARY_MODEL, DEFAULT_OPENAI_TRANSCRIPTION_MODEL } from './summary/openai'
 import { allTemplates, DEFAULT_TEMPLATE_ID } from './summary/templates'
@@ -51,7 +52,8 @@ function defaultSettings(): Settings {
       autoSummarize: true
     },
     customTemplates: [],
-    autoCheckUpdates: true
+    autoCheckUpdates: true,
+    setupCompleted: false
   }
 }
 
@@ -96,13 +98,15 @@ export class SettingsStore {
     this.settingsPath = join(dir, 'settings.json')
     this.keysPath = join(dir, 'keys.json')
     const defaults = defaultSettings()
-    const saved = readJsonSync<Partial<Settings>>(this.settingsPath) ?? {}
+    const file = readJsonSync<Partial<Settings>>(this.settingsPath)
+    const saved = file ?? {}
     this.settings = {
       ...defaults,
       ...saved,
       transcription: { ...defaults.transcription, ...saved.transcription },
       summary: { ...defaults.summary, ...saved.summary },
-      customTemplates: saved.customTemplates ?? []
+      customTemplates: saved.customTemplates ?? [],
+      setupCompleted: resolveSetupCompleted(file)
     }
     this.keys = readJsonSync<EncryptedKeys>(this.keysPath) ?? {}
   }

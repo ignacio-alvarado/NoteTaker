@@ -33,6 +33,7 @@
     "formats": "MP3, WAV, M4A, FLAC, OGG, MP4, MOV, MKV, WEBM and more",
     "pipeline": "Transcription: <1>{{engine}}</1> · Summary: <3>{{provider}}</3>",
     "warnNoModel": "No Whisper model has been downloaded for local transcription.",
+    "downloadingModel": "Downloading the {{model}} model for local transcription…",
     "warnNoOpenAIKeyTranscription": "Transcribing with OpenAI requires an OpenAI API key.",
     "warnNoSummaryKey": "Add an API key (Anthropic or OpenAI) or connect your ChatGPT account to generate summaries.",
     "warnProviderKey": "The selected summary provider has no account or API key configured.",
@@ -103,6 +104,35 @@
   },
   "export": {
     "saved": "Saved to {{path}}"
+  },
+  "setup": {
+    "title": "Welcome to NoteTaker",
+    "subtitle": "Two steps and you're done. The recommended options are already selected.",
+    "step": "Step {{current}} of {{total}}",
+    "continue": "Continue",
+    "back": "Back",
+    "later": "Set up later",
+    "finish": "Get started",
+    "downloading": "Downloading {{model}}…",
+    "transcription": {
+      "title": "Transcription engine",
+      "subtitle": "How audio is turned into text. You can change it anytime in Settings.",
+      "willDownload": "The {{model}} model ({{size}} MB) will be downloaded in the background.",
+      "installed": "The {{model}} model is already installed.",
+      "installedTag": "installed",
+      "changeModel": "Change model",
+      "openaiKey": "OpenAI API key",
+      "openaiKeyHint": "Transcribing with OpenAI requires an API key; the ChatGPT account doesn't cover transcription."
+    },
+    "summary": {
+      "title": "Summaries",
+      "subtitle": "Connect your ChatGPT account to summarize transcripts with your plan.",
+      "subtitleApiKey": "Choose a provider and paste your API key. Usage is billed in the provider's console.",
+      "connected": "ChatGPT account connected",
+      "chatgptHint": "Requires ChatGPT Plus or Pro. Your browser will open to sign in, and usage counts toward your plan limits.",
+      "useApiKey": "I'd rather use an API key (Claude or OpenAI)",
+      "useChatGPT": "Use my ChatGPT account"
+    }
   },
   "settings": {
     "title": "Settings",

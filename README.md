@@ -4,7 +4,7 @@ Desktop app (macOS and Windows) that **transcribes audio and video with Whisper*
 
 - Import audio or video (MP3, WAV, M4A, FLAC, OGG, MP4, MOV, MKV, WEBM…) by dragging it in or from a file dialog, or record from the microphone.
 - Transcribe with **local Whisper** ([whisper.cpp](https://github.com/ggml-org/whisper.cpp): free, private, offline, with Metal acceleration on Apple Silicon) or with the **OpenAI API** (`whisper-1` or other transcription models).
-- Summarize with **Claude** (`claude-opus-5-5` by default) or **OpenAI** (`gpt-5.5` by default), using an API key or, for OpenAI, your **ChatGPT account (Plus/Pro)**. Built-in templates are included (executive summary, meeting minutes, key points, study notes) and you can create your own.
+- Summarize with **Claude** (`claude-opus-5-5` by default) or **OpenAI** (`gpt-5.5` by default), using an API key or, for OpenAI, your **ChatGPT account (Plus/Pro)**. Built-in templates are included (meeting minutes by default, executive summary, key points, study notes) and you can create your own.
 - Keeps a local history with several summary versions per recording.
 - Exports the summary to `.md`/`.txt` and the transcript to `.txt`, `.srt` or `.vtt`.
 - Interface in Spanish and English, with light, dark or system theme.
@@ -23,7 +23,12 @@ npm run whisper:fetch   # builds (macOS) or downloads (Windows) whisper-cli into
 npm run dev
 ```
 
-Then, in the app:
+On first launch a setup wizard opens with the recommended options already selected:
+
+1. **Transcription engine:** local Whisper is preselected; pressing **Continue** downloads the recommended model ("Large v3 Turbo (Q5)") in the background. You can pick another model, or the OpenAI API with an API key.
+2. **Summaries:** connect your ChatGPT account (the default) or use an Anthropic or OpenAI API key instead. This step can be skipped with "Set up later".
+
+Installs that already had a `settings.json` before the wizard existed don't see it. To configure everything by hand later:
 
 1. **Settings → Accounts & API keys:** paste your Anthropic and/or OpenAI key, or connect your ChatGPT account (see [Use a ChatGPT account](#use-a-chatgpt-account)). Keys and tokens are encrypted with the system keychain (Keychain or DPAPI) through `safeStorage` and never reach the renderer.
 2. **Settings → Transcription:** download a Whisper model. "Large v3 Turbo (Q5)", about 550 MB, is a good balance; "Base", 142 MB, is enough for a quick test.
