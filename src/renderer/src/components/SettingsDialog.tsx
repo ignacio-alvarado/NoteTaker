@@ -69,6 +69,30 @@ function RadioCard({
   )
 }
 
+/**
+ * Listas de modelos ya pedidas a la API, por selector. Vive fuera del componente para que
+ * cambiar de pestaña en Ajustes no repita la petición; guardar la promesa evita peticiones
+ * duplicadas mientras una está en curso.
+ */
+const modelCache = new Map<string, Promise<string[]>>()
+
+function fetchModels(
+  cacheKey: string,
+  provider: SummaryProvider,
+  purpose: 'summary' | 'transcription',
+  force: boolean
+): Promise<string[]> {
+  const cached = force ? undefined : modelCache.get(cacheKey)
+  if (cached) return cached
+  const request = api.listProviderModels(provider, purpose)
+  modelCache.set(cacheKey, request)
+  // Si falla, se olvida para reintentar la próxima vez que se abra la pestaña.
+  request.catch(() => {
+    if (modelCache.get(cacheKey) === request) modelCache.delete(cacheKey)
+  })
+  return request
+}
+
 /** Selector de modelo con opciones cargadas desde la API del proveedor. */
 function ModelSelect({
   value,
@@ -76,7 +100,8 @@ function ModelSelect({
   provider,
   purpose,
   defaults,
-  canLoad
+  canLoad,
+  cacheKey
 }: {
   value: string
   onChange: (v: string) => void
@@ -84,23 +109,51 @@ function ModelSelect({
   purpose: 'summary' | 'transcription'
   defaults: string[]
   canLoad: boolean
+  /** Identifica la lista en la caché (proveedor + modo de autenticación + uso). */
+  cacheKey: string
 }): React.JSX.Element {
   const { t } = useTranslation()
   const { notifyError } = useApp()
-  const [options, setOptions] = useState<string[]>(defaults)
-  const [loading, setLoading] = useState(false)
+  const [fetched, setFetched] = useState<{ key: string; ids: string[] } | null>(null)
+  const [autoLoaded, setAutoLoaded] = useState<string | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
 
-  async function load(): Promise<void> {
-    setLoading(true)
+  // Carga automática al mostrar el selector. Los errores no se notifican (sin conexión,
+  // clave inválida…): se quedan los modelos por defecto y el botón permite reintentar.
+  useEffect(() => {
+    if (!canLoad) {
+      modelCache.delete(cacheKey)
+      return
+    }
+    let cancelled = false
+    fetchModels(cacheKey, provider, purpose, false)
+      .then((ids) => {
+        if (!cancelled) setFetched({ key: cacheKey, ids })
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setAutoLoaded(cacheKey)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [cacheKey, provider, purpose, canLoad])
+
+  async function reload(): Promise<void> {
+    setRefreshing(true)
     try {
-      const ids = await api.listProviderModels(provider, purpose)
-      setOptions([...new Set([...defaults, ...ids])])
+      const ids = await fetchModels(cacheKey, provider, purpose, true)
+      setFetched({ key: cacheKey, ids })
     } catch (err) {
       notifyError(err)
     } finally {
-      setLoading(false)
+      setRefreshing(false)
     }
   }
+
+  const loading = refreshing || (canLoad && autoLoaded !== cacheKey)
+  const ids = canLoad && fetched?.key === cacheKey ? fetched.ids : []
+  const options = [...new Set([...defaults, ...ids])]
 
   // El modelo guardado siempre aparece, aunque no esté en la lista.
   const all = value && !options.includes(value) ? [value, ...options] : options
@@ -124,7 +177,7 @@ function ModelSelect({
         className="btn-secondary shrink-0"
         disabled={!canLoad || loading}
         title={t('settings.transcription.refresh')}
-        onClick={() => void load()}
+        onClick={() => void reload()}
       >
         <RefreshIcon size={14} className={loading ? 'animate-spin' : ''} />
       </button>
@@ -608,6 +661,7 @@ export function SettingsDialog(): React.JSX.Element | null {
                       purpose="transcription"
                       defaults={OPENAI_TRANSCRIPTION_MODELS}
                       canLoad={settings.hasOpenAIKey}
+                      cacheKey="openai-transcription"
                     />
                   </Field>
                 )}
@@ -652,6 +706,7 @@ export function SettingsDialog(): React.JSX.Element | null {
                       purpose="summary"
                       defaults={['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-4-5']}
                       canLoad={settings.hasAnthropicKey}
+                      cacheKey="anthropic"
                     />
                   ) : sm.openaiAuth === 'account' ? (
                     <ModelSelect
@@ -662,6 +717,7 @@ export function SettingsDialog(): React.JSX.Element | null {
                       purpose="summary"
                       defaults={sm.chatgptModel ? [sm.chatgptModel] : []}
                       canLoad={Boolean(settings.chatgptAccount)}
+                      cacheKey="openai-account"
                     />
                   ) : (
                     <ModelSelect
@@ -672,6 +728,7 @@ export function SettingsDialog(): React.JSX.Element | null {
                       purpose="summary"
                       defaults={['gpt-5.5']}
                       canLoad={settings.hasOpenAIKey}
+                      cacheKey="openai"
                     />
                   )}
                 </Field>
