@@ -62,6 +62,8 @@ export interface Settings {
   customTemplates: SummaryTemplate[]
   /** Buscar versiones nuevas al arrancar y cada pocas horas. */
   autoCheckUpdates: boolean
+  /** Si ya se completó (o se saltó) el asistente de configuración inicial. */
+  setupCompleted: boolean
 }
 
 export interface ChatGPTAccountInfo {

@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { EntryView } from './components/EntryView'
 import { Home } from './components/Home'
 import { SettingsDialog } from './components/SettingsDialog'
+import { SetupWizard } from './components/SetupWizard'
 import { Sidebar } from './components/Sidebar'
 import { Toasts } from './components/Toasts'
 import { useApp } from './lib/context'
@@ -22,6 +23,7 @@ function Layout(): React.JSX.Element {
         </div>
       </main>
       <SettingsDialog />
+      {!settings.setupCompleted && <SetupWizard />}
       <Toasts />
     </div>
   )
