@@ -28,7 +28,8 @@ const base: Settings = {
     autoSummarize: true
   },
   customTemplates: [],
-  autoCheckUpdates: true
+  autoCheckUpdates: true,
+  setupCompleted: true
 }
 
 describe('describeSettingsChange', () => {

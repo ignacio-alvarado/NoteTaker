@@ -26,7 +26,8 @@ function Warning({
 
 export function Home(): React.JSX.Element {
   const { t } = useTranslation()
-  const { settings, startFiles, openSettings, notifyError, whisperModels } = useApp()
+  const { settings, startFiles, openSettings, notifyError, whisperModels, modelDownloads } =
+    useApp()
   const [dragging, setDragging] = useState(false)
 
   const engine = settings!.transcription.engine
@@ -38,6 +39,10 @@ export function Home(): React.JSX.Element {
     engine === 'local' &&
     whisperModels.length > 0 &&
     !whisperModels.some((m) => m.id === localModel && m.installed)
+  const download = engine === 'local' ? modelDownloads[localModel] : undefined
+  const downloadPct = download?.total
+    ? Math.round((download.received / download.total) * 100)
+    : null
   const { summaryReady } = settings!
   const hasAnyKey = summaryReady.anthropic || summaryReady.openai
   const providerHasKey = summaryReady[provider]
@@ -78,8 +83,29 @@ export function Home(): React.JSX.Element {
       </header>
 
       <div className="flex flex-col gap-2">
-        {missingLocalModel && (
-          <Warning onFix={() => openSettings('transcription')}>{t('home.warnNoModel')}</Warning>
+        {download ? (
+          <div className="rounded-lg border border-zinc-200 px-3 py-2 text-sm text-zinc-700 dark:border-zinc-800 dark:text-zinc-300">
+            <div className="flex items-center">
+              <span className="flex-1">
+                {t('home.downloadingModel', {
+                  model: whisperModels.find((m) => m.id === localModel)?.label ?? localModel
+                })}
+              </span>
+              {downloadPct !== null && (
+                <span className="text-xs text-zinc-500">{downloadPct}%</span>
+              )}
+            </div>
+            <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+              <div
+                className="h-full bg-accent-500 transition-[width]"
+                style={{ width: `${downloadPct ?? 0}%` }}
+              />
+            </div>
+          </div>
+        ) : (
+          missingLocalModel && (
+            <Warning onFix={() => openSettings('transcription')}>{t('home.warnNoModel')}</Warning>
+          )
         )}
         {engine === 'openai' && !settings!.hasOpenAIKey && (
           <Warning onFix={() => openSettings('keys')}>

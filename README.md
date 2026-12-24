@@ -23,7 +23,12 @@ npm run whisper:fetch   # builds (macOS) or downloads (Windows) whisper-cli into
 npm run dev
 ```
 
-Then, in the app:
+On first launch a setup wizard opens with the recommended options already selected:
+
+1. **Transcription engine:** local Whisper is preselected; pressing **Continue** downloads the recommended model ("Large v3 Turbo (Q5)") in the background. You can pick another model, or the OpenAI API with an API key.
+2. **Summaries:** connect your ChatGPT account (the default) or use an Anthropic or OpenAI API key instead. This step can be skipped with "Set up later".
+
+Installs that already had a `settings.json` before the wizard existed don't see it. To configure everything by hand later:
 
 1. **Settings → Accounts & API keys:** paste your Anthropic and/or OpenAI key, or connect your ChatGPT account (see [Use a ChatGPT account](#use-a-chatgpt-account)). Keys and tokens are encrypted with the system keychain (Keychain or DPAPI) through `safeStorage` and never reach the renderer.
 2. **Settings → Transcription:** download a Whisper model. "Large v3 Turbo (Q5)", about 550 MB, is a good balance; "Base", 142 MB, is enough for a quick test.
