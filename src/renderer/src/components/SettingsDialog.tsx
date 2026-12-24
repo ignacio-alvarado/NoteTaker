@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { DEFAULT_TEMPLATE_ID } from '@shared/templates'
 import type { Effort, SummaryProvider, SummaryTemplate } from '@shared/types'
 import { api } from '../lib/api'
 import { TRANSCRIPTION_LANGUAGES } from '../lib/format'
@@ -376,7 +377,7 @@ function TemplatesTab(): React.JSX.Element {
       customTemplates: custom.filter((c) => c.id !== tpl.id)
     }
     if (settings!.summary.defaultTemplateId === tpl.id)
-      patch.summary = { defaultTemplateId: 'executive' }
+      patch.summary = { defaultTemplateId: DEFAULT_TEMPLATE_ID }
     await updateSettings(patch)
   }
 

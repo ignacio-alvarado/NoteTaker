@@ -4,7 +4,7 @@ Desktop app (macOS and Windows) that **transcribes audio and video with Whisper*
 
 - Import audio or video (MP3, WAV, M4A, FLAC, OGG, MP4, MOV, MKV, WEBM…) by dragging it in or from a file dialog, or record from the microphone.
 - Transcribe with **local Whisper** ([whisper.cpp](https://github.com/ggml-org/whisper.cpp): free, private, offline, with Metal acceleration on Apple Silicon) or with the **OpenAI API** (`whisper-1` or other transcription models).
-- Summarize with **Claude** (`claude-opus-5-5` by default) or **OpenAI** (`gpt-5.5` by default), using an API key or, for OpenAI, your **ChatGPT account (Plus/Pro)**. Built-in templates are included (executive summary, meeting minutes, key points, study notes) and you can create your own.
+- Summarize with **Claude** (`claude-opus-5-5` by default) or **OpenAI** (`gpt-5.5` by default), using an API key or, for OpenAI, your **ChatGPT account (Plus/Pro)**. Built-in templates are included (meeting minutes by default, executive summary, key points, study notes) and you can create your own.
 - Keeps a local history with several summary versions per recording.
 - Exports the summary to `.md`/`.txt` and the transcript to `.txt`, `.srt` or `.vtt`.
 - Interface in Spanish and English, with light, dark or system theme.
