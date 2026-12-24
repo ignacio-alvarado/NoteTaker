@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { buildSummaryPrompt, builtinTemplates, findTemplate } from '../src/main/summary/templates'
+import {
+  buildSummaryPrompt,
+  builtinTemplates,
+  DEFAULT_TEMPLATE_ID,
+  findTemplate
+} from '../src/main/summary/templates'
 
 const segments = [{ start: 65, end: 70, text: 'Acordamos lanzar en marzo.' }]
 
@@ -16,6 +21,14 @@ describe('builtin templates', () => {
       'Tarea | Responsable | Fecha límite'
     )
     expect(findTemplate('meeting', 'en', [])!.prompt).toContain('Task | Owner | Due date')
+  })
+
+  it('default to meeting minutes, listed first', () => {
+    expect(DEFAULT_TEMPLATE_ID).toBe('meeting')
+    for (const lang of ['es', 'en'] as const) {
+      expect(builtinTemplates(lang)[0].id).toBe(DEFAULT_TEMPLATE_ID)
+      expect(findTemplate(DEFAULT_TEMPLATE_ID, lang, [])).toBeDefined()
+    }
   })
 })
 

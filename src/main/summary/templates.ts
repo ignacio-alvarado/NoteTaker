@@ -1,4 +1,5 @@
 import { formatClock } from '@shared/format'
+import { DEFAULT_TEMPLATE_ID } from '@shared/templates'
 import type { OutputLanguage, Segment, SummaryTemplate, UiLanguage } from '@shared/types'
 
 interface BuiltinTemplate {
@@ -9,22 +10,6 @@ interface BuiltinTemplate {
 
 /** Plantillas incluidas; nombre e instrucciones siguen el idioma de la interfaz. */
 const BUILTIN_TEMPLATES: BuiltinTemplate[] = [
-  {
-    id: 'executive',
-    name: { es: 'Resumen ejecutivo', en: 'Executive summary' },
-    prompt: {
-      es: `Escribe un resumen ejecutivo de la grabación.
-- Empieza con una visión general de 2–3 frases: de qué trata y por qué es relevante.
-- Después, una sección «Puntos clave» con las ideas, decisiones, cifras y conclusiones más importantes en viñetas.
-- Termina con «Próximos pasos» si se mencionaron seguimientos, preguntas abiertas o riesgos; si no, omite esa sección.
-Sé conciso y concreto; prioriza los datos específicos (nombres, cifras, fechas) sobre las generalidades.`,
-      en: `Write an executive summary of the recording.
-- Start with a 2–3 sentence overview of what it is about and why it matters.
-- Then a "Key points" section with the most important ideas, decisions, figures and conclusions as bullets.
-- End with "Next steps" if any follow-ups, open questions or risks were mentioned; omit the section otherwise.
-Be concise and concrete; prefer specifics (names, numbers, dates) over generalities.`
-    }
-  },
   {
     id: 'meeting',
     name: { es: 'Minuta de reunión', en: 'Meeting minutes' },
@@ -43,6 +28,22 @@ Incluye marcas de tiempo como [12:34] junto a las decisiones y tareas cuando la 
 4. **Action items** — a Markdown table with columns: Task | Owner | Due date. Use "—" when the owner or date was not stated. Never invent owners or dates.
 5. **Open questions** — unresolved issues, if any.
 Include timestamps like [12:34] next to decisions and action items when the transcript makes them clear.`
+    }
+  },
+  {
+    id: 'executive',
+    name: { es: 'Resumen ejecutivo', en: 'Executive summary' },
+    prompt: {
+      es: `Escribe un resumen ejecutivo de la grabación.
+- Empieza con una visión general de 2–3 frases: de qué trata y por qué es relevante.
+- Después, una sección «Puntos clave» con las ideas, decisiones, cifras y conclusiones más importantes en viñetas.
+- Termina con «Próximos pasos» si se mencionaron seguimientos, preguntas abiertas o riesgos; si no, omite esa sección.
+Sé conciso y concreto; prioriza los datos específicos (nombres, cifras, fechas) sobre las generalidades.`,
+      en: `Write an executive summary of the recording.
+- Start with a 2–3 sentence overview of what it is about and why it matters.
+- Then a "Key points" section with the most important ideas, decisions, figures and conclusions as bullets.
+- End with "Next steps" if any follow-ups, open questions or risks were mentioned; omit the section otherwise.
+Be concise and concrete; prefer specifics (names, numbers, dates) over generalities.`
     }
   },
   {
@@ -73,7 +74,7 @@ Include timestamps like [12:34] next to decisions and action items when the tran
   }
 ]
 
-export const DEFAULT_TEMPLATE_ID = 'executive'
+export { DEFAULT_TEMPLATE_ID }
 
 export function builtinTemplates(lang: UiLanguage): SummaryTemplate[] {
   return BUILTIN_TEMPLATES.map((t) => ({
