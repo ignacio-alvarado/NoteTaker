@@ -96,7 +96,7 @@ Deleting an entry moves it to the system trash.
 
 - `electron-builder.cjs` bundles `whisper-cli` from `resources/bin/<platform>-<arch>` and keeps `ffmpeg-static` outside the asar. On macOS it builds a `.dmg` (what users download) and a `.zip` (what auto-update needs once the app is signed).
 - `ffmpeg-static` downloads the binary for the platform where `npm install` runs. That's why the Windows installer is built on Windows. The `.github/workflows/release.yml` workflow builds macOS and Windows in parallel.
-- **Code signing and notarization are not configured.** On macOS, open the app the first time with right-click → Open. On Windows, a code signing certificate avoids the SmartScreen warning.
+- **Code signing and notarization are not configured.** The macOS app is signed ad-hoc (`identity: '-'`): without any bundle signature, Apple Silicon reports the downloaded app as "damaged". Because it isn't notarized, macOS still blocks the first launch: try to open it, then go to System Settings → Privacy & Security and click **Open Anyway** (on macOS 14 and earlier, right-click → Open also works). On Windows, a code signing certificate avoids the SmartScreen warning.
 - The macOS build is **arm64** only (Apple Silicon). For Intel, run `npm run whisper:fetch -- --arch x64` and build the package on an x64 machine, so that `ffmpeg-static` is x64 too.
 
 ## Releasing a version and auto-updates
@@ -203,7 +203,7 @@ In Settings → Secrets and variables → Actions:
    - `CSC_KEY_PASSWORD`.
    - `APPLE_API_KEY`, `APPLE_API_KEY_ID` and `APPLE_API_ISSUER`.
 2. In the workflow's "Build installers" step, pass them as environment variables, remove `CSC_IDENTITY_AUTO_DISCOVERY: false` and add `NOTETAKER_MAC_AUTO_UPDATE: true`.
-3. In `electron-builder.cjs`, set `notarize: true`.
+3. In `electron-builder.cjs`, remove `identity: '-'` and set `hardenedRuntime: true` and `notarize: true`.
 
 From that version on, the macOS app will also download the `.zip` and install it on its own. Unsigned versions that users already have will keep showing a notice and opening the `.dmg`.
 

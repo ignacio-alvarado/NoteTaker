@@ -33,7 +33,13 @@ module.exports = {
       { target: 'zip', arch: ['arm64'] }
     ],
     artifactName: '${productName}-${version}-mac-${arch}.${ext}',
-    hardenedRuntime: true,
+    // Sin certificado de Apple Developer se firma ad-hoc ('-'). Sin ninguna firma de bundle,
+    // macOS en Apple Silicon dice que la app "está dañada" al abrir el .dmg descargado; con la
+    // firma ad-hoc Gatekeeper solo pide abrirla con "Abrir igualmente" la primera vez.
+    // El hardened runtime solo hace falta para notarizar, y con firma ad-hoc impide cargar los
+    // frameworks de Electron (validación de librerías), así que queda desactivado.
+    identity: '-',
+    hardenedRuntime: false,
     entitlements: 'build/entitlements.mac.plist',
     entitlementsInherit: 'build/entitlements.mac.plist',
     extendInfo: {
